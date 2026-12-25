@@ -1,0 +1,43 @@
+{
+    "format":  1,
+    "title":  {
+                  "en":  "DSH Niubash Plugin Index",
+                  "zh":  "DSH Niubash 插件源"
+              },
+    "description":  {
+                        "en":  "Standalone custom plugin index for dsh-niubash (Niubash primary + Git Bash fallback on Windows).",
+                        "zh":  "dsh-niubash 独立自定义插件发布源（Windows 原生 Niubash 主力 + Git Bash 备选，自动安装依赖）。"
+                    },
+    "plugins":  [
+                    {
+                        "name":  "dsh-niubash",
+                        "title":  {
+                                      "en":  "DSH Niubash",
+                                      "zh":  "DSH Niubash（极速原生 Bash）"
+                                  },
+                        "description":  {
+                                            "en":  "Minimal Windows Bash plugin for DeepSeek Harness: Niubash primary with Git Bash fallback, auto-installs Niubash and rg/fd/jq via winget, clean native tool surface, and unified POSIX path dialect.",
+                                            "zh":  "Windows 原生 DeepSeek Harness (DSH) 极速 Bash 插件：默认 Niubash + Git Bash 备选，首次启动自动安装 Niubash 与 rg/fd/jq，极简工具面与统一 POSIX 路径方言。"
+                                        },
+                        "author":  "jolin1314joker",
+                        "homepage":  "https://github.com/jolin1314joker/dsh-niubash#readme",
+                        "repository":  {
+                                           "url":  "https://github.com/jolin1314joker/dsh-niubash"
+                                       },
+                        "versions":  [
+                                         {
+                                             "version":  "0.1.0",
+                                             "publishTimestamp":  1798163215,
+                                             "source":  {
+                                                            "type":  "git",
+                                                            "url":  "https://github.com/jolin1314joker/dsh-niubash",
+                                                            "commit":  "04ce827b31540fc01151f4b70af796c67c0bad4b"
+                                                        },
+                                             "engines":  {
+                                                             "dsh":  "\u003e=0.2.2-rc.1"
+                                                         }
+                                         }
+                                     ]
+                    }
+                ]
+}
