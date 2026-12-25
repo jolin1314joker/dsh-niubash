@@ -26,6 +26,18 @@
                                        },
                         "versions":  [
                                          {
+                                             "version":  "0.2.2",
+                                             "publishTimestamp":  1798163992,
+                                             "source":  {
+                                                            "type":  "git",
+                                                            "url":  "https://github.com/jolin1314joker/dsh-niubash",
+                                                            "commit":  "a183d56ae0c6420d2f31277fe52f8cac31aa3298"
+                                                        },
+                                             "engines":  {
+                                                             "dsh":  "\u003e=0.2.2-rc.1"
+                                                         }
+                                         },
+                                         {
                                              "version":  "0.2.1",
                                              "publishTimestamp":  1798163807,
                                              "source":  {
