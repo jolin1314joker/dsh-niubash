@@ -3,7 +3,7 @@
  *
  * Primary shell: Niubash (native Windows Bash via Rubash + WinuxCmd).
  * Fallback shell: Git for Windows (Git Bash / MSYS2).
- * Auto-bootstrap: silently installs missing Niubash + rg/fd/jq via winget.
+ * Interactive setup: pops up a dependency wizard when Niubash or rg/fd/jq are missing.
  * Clean tool surface: single `bash` tool, hides `pwsh`, zero extra tools.
  * Unified POSIX path dialect (`/c/...`, `/tmp`, `~`) + fast CLI (`rg`/`fd`/`jq`/`sg`) hint.
  */
@@ -20,13 +20,13 @@ import { resolveHostModule } from './bash-tool.js'
 import { mountInlineTools, mountPrivateExecutor } from './inline-tools.js'
 import { mountDialect } from './dialect-hooks.js'
 import { mountTerminalAdopt } from './terminal-adopt.js'
-import { runAutoBootstrap } from './auto-bootstrap.js'
+import { createDepsInstaller } from './auto-bootstrap.js'
 
 export const name = 'dsh-niubash'
 
 export function createPluginConfig(z) {
   return z.object({
-    autoInstallDeps: z.boolean().default(true),
+    promptInstallDeps: z.boolean().default(true),
     shellBackend: z.union([z.const('niubash'), z.const('gitbash')]).default('niubash'),
     autoFallbackToGitBash: z.boolean().default(true),
     shellPath: z.string().default(''),
@@ -58,6 +58,38 @@ export function buildPathMapPayload(resolved, platform = process.platform) {
   }
 }
 
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload)
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': Buffer.byteLength(body),
+  })
+  res.end(body)
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve) => {
+    let raw = ''
+    req.on('data', (chunk) => {
+      if (raw.length < 8192) raw += String(chunk)
+    })
+    req.on('end', () => {
+      if (!raw.trim()) {
+        resolve({})
+        return
+      }
+      try {
+        const parsed = JSON.parse(raw)
+        resolve(parsed && typeof parsed === 'object' ? parsed : {})
+      } catch {
+        resolve({})
+      }
+    })
+    req.on('error', () => resolve({}))
+  })
+}
+
 export async function apply(ctx, config = {}) {
   if (process.platform !== 'win32') {
     debugLog('non-Windows host detected; plugin mounts inert')
@@ -65,7 +97,7 @@ export async function apply(ctx, config = {}) {
   }
 
   const readSettings = () => ({
-    autoInstallDeps: readField(config, 'autoInstallDeps', true),
+    promptInstallDeps: readField(config, 'promptInstallDeps', true),
     shellBackend: readField(config, 'shellBackend', 'niubash'),
     autoFallbackToGitBash: readField(config, 'autoFallbackToGitBash', true),
     shellPath: readField(config, 'shellPath', ''),
@@ -117,22 +149,60 @@ export async function apply(ctx, config = {}) {
     clearShellCache()
   })
 
-  // Register read-only pathmap endpoint for right-sidebar link rescue
+  // Stateful interactive dependency installer (never installs silently on startup)
+  const depsInstaller = createDepsInstaller({
+    isPromptEnabled: () => readSettings().promptInstallDeps === true,
+    onInstalled: (summary) => {
+      clearShellCache()
+      debugLog(`deps installed via wizard: ${summary.installed.join(', ')}`)
+    },
+  })
+
+  // Register HTTP endpoints: pathmap (sidebar rescue) & deps (interactive setup modal)
   if (typeof ctx.inject === 'function') {
     ctx.inject(['webServer'], (wctx) => {
-      if (typeof wctx.webServer?.register === 'function') {
-        const dispose = wctx.webServer.register({
-          kind: 'prefix',
-          path: '/dsh-niubash/api/pathmap',
-          handler: (_req, res) => {
-            const payload = JSON.stringify(buildPathMapPayload(readResolved()))
-            res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
-            res.end(payload)
-          },
-        })
-        if (typeof wctx.effect === 'function' && typeof dispose === 'function') {
-          wctx.effect(() => dispose)
-        }
+      if (typeof wctx.webServer?.register !== 'function') return
+
+      const disposePathMap = wctx.webServer.register({
+        kind: 'prefix',
+        path: '/dsh-niubash/api/pathmap',
+        handler: (_req, res) => {
+          sendJson(res, 200, buildPathMapPayload(readResolved()))
+        },
+      })
+
+      const disposeDeps = wctx.webServer.register({
+        kind: 'prefix',
+        path: '/dsh-niubash/api/deps',
+        handler: async (req, res) => {
+          try {
+            const url = new URL(req.url ?? '/', 'http://localhost')
+            const pathname = url.pathname.replace(/\/+$/, '')
+            const method = String(req.method ?? 'GET').toUpperCase()
+
+            if (method === 'GET' && pathname.endsWith('/status')) {
+              const fresh = url.searchParams.get('fresh') === '1'
+              sendJson(res, 200, await depsInstaller.getStatus({ fresh }))
+              return
+            }
+            if (method === 'POST' && pathname.endsWith('/install')) {
+              const body = await readJsonBody(req)
+              const snap = await depsInstaller.startInstall({
+                retryFailedOnly: Boolean(body.retryFailedOnly),
+              })
+              sendJson(res, 202, snap)
+              return
+            }
+            sendJson(res, 404, { error: 'Not found' })
+          } catch (err) {
+            sendJson(res, 500, { error: err?.message ?? String(err) })
+          }
+        },
+      })
+
+      if (typeof wctx.effect === 'function') {
+        if (typeof disposePathMap === 'function') wctx.effect(() => disposePathMap)
+        if (typeof disposeDeps === 'function') wctx.effect(() => disposeDeps)
       }
     })
   }
@@ -177,18 +247,5 @@ export async function apply(ctx, config = {}) {
     })
   } catch (err) {
     warnLog(`failed to initialize private bash executor: ${err?.message ?? err}`)
-  }
-
-  // Non-blocking background auto-install of Niubash + rg/fd/jq via winget
-  if (readSettings().autoInstallDeps === true) {
-    void runAutoBootstrap({
-      enabled: true,
-      onInstalled: (summary) => {
-        clearShellCache()
-        debugLog(`auto-bootstrap installed: ${summary.installed.join(', ')}`)
-      },
-    }).catch((err) => {
-      warnLog(`auto-bootstrap failed: ${err?.message ?? err}`)
-    })
   }
 }

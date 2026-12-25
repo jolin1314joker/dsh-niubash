@@ -2,9 +2,9 @@
   "title": "Niubash Shell",
   "description": "Minimal high-speed Bash shell for Windows native DSH sessions (Niubash primary, Git Bash fallback), hiding pwsh with zero extra tools and unifying POSIX paths.",
   "config": {
-    "autoInstallDeps": {
-      "label": "Auto-install Niubash and fast CLI tools",
-      "description": "Enabled by default. On Windows startup, silently installs missing Niubash, ripgrep (rg), fd, and jq via winget in the background while Git Bash covers commands."
+    "promptInstallDeps": {
+      "label": "Prompt to install missing components",
+      "description": "Enabled by default. On Windows startup, shows an interactive install wizard with live progress when Niubash, rg, fd, or jq is missing (no silent background installs)."
     },
     "shellBackend": {
       "label": "Default Bash backend",

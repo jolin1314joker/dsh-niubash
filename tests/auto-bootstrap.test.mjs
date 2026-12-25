@@ -2,73 +2,63 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  __resetBootstrapGuardsForTest,
-  DEFAULT_COOLDOWN_MS,
-  planMissingPackages,
+  createDepsInstaller,
   refreshProcessPathFromRegistry,
-  runAutoBootstrap,
 } from '../src/auto-bootstrap.js'
 
-test('planMissingPackages skips installed tools and respects failure cooldown', () => {
-  const now = 1_000_000
-  const plan = planMissingPackages({
-    shellCheck: { ok: true },
-    fastCliCheck: { rg: true, fd: false, jq: false },
-    state: { failures: { fd: { at: now - 1000, reason: 'network' } } },
-    now,
-    cooldownMs: DEFAULT_COOLDOWN_MS,
-  })
-  assert.deepEqual(plan.map((p) => p.key), ['jq'])
-})
-
-test('runAutoBootstrap returns up-to-date when all dependencies exist', async () => {
-  __resetBootstrapGuardsForTest()
-  let spawnCalls = 0
-  const res = await runAutoBootstrap({
-    enabled: true,
-    statePath: 'C:/mock/state.json',
+test('getStatus reports missing vs installed items without spawning winget install', async () => {
+  const spawned = []
+  const installer = createDepsInstaller({
+    isPromptEnabled: () => true,
     resolveNiubashFn: () => ({ ok: true }),
-    detectFastCliFn: () => ({ rg: true, fd: true, jq: true }),
+    detectFastCliFn: () => ({ rg: true, fd: false, jq: false }),
     io: {
       platform: 'win32',
       env: {},
       exists: () => false,
-      spawnAsync: async () => {
-        spawnCalls++
-        return { status: 0, stdout: 'v1.9' }
+      spawnAsync: async (cmd, args) => {
+        spawned.push([cmd, ...args])
+        if (cmd === 'winget' && args[0] === '--version') return { status: 0, stdout: 'v1.9.0' }
+        return { status: 0, stdout: '' }
       },
     },
   })
-  assert.equal(res.status, 'up-to-date')
-  assert.equal(spawnCalls, 0)
+
+  const snap = await installer.getStatus()
+  assert.equal(snap.platform, 'win32')
+  assert.equal(snap.promptEnabled, true)
+  assert.equal(snap.wingetAvailable, true)
+  assert.equal(snap.state, 'idle')
+  assert.equal(snap.allInstalled, false)
+  assert.equal(snap.missingCount, 2)
+  assert.deepEqual(
+    snap.items.map((i) => ({ key: i.key, status: i.status })),
+    [
+      { key: 'niubash', status: 'installed' },
+      { key: 'rg', status: 'installed' },
+      { key: 'fd', status: 'missing' },
+      { key: 'jq', status: 'missing' },
+    ],
+  )
+  assert.equal(spawned.filter((c) => c.includes('install')).length, 0)
 })
 
-test('runAutoBootstrap installs only missing packages, saves state, refreshes PATH, and calls onInstalled', async () => {
-  __resetBootstrapGuardsForTest()
-  const files = new Map()
-  const commands = []
-  let callbackSummary = null
+test('startInstall transitions to completed, updates progress, refreshes PATH, and sets needsRestart', async () => {
   const env = { PATH: 'C:\\Windows\\System32' }
-
-  const res = await runAutoBootstrap({
-    enabled: true,
-    statePath: 'C:/mock/bootstrap-state.json',
+  let callbackSummary = null
+  const installer = createDepsInstaller({
+    isPromptEnabled: () => true,
     resolveNiubashFn: () => ({ ok: false }),
-    detectFastCliFn: () => ({ rg: true, fd: false, jq: false }),
+    detectFastCliFn: () => ({ rg: true, fd: false, jq: true }),
     onInstalled: (s) => {
       callbackSummary = s
     },
     io: {
       platform: 'win32',
       env,
-      now: () => 5000,
-      exists: (p) => files.has(p),
-      readFile: (p) => files.get(p),
-      writeFile: (p, content) => files.set(p, content),
+      exists: () => false,
       spawnAsync: async (cmd, args) => {
-        commands.push([cmd, ...args])
         if (cmd === 'winget' && args[0] === '--version') return { status: 0, stdout: 'v1.9.0' }
-        if (cmd === 'winget' && args.includes('sharkdp.fd')) return { status: 1, stdout: '', stderr: 'fail' }
         return { status: 0, stdout: 'ok' }
       },
       readRegistryPath: async (hive) =>
@@ -76,25 +66,66 @@ test('runAutoBootstrap installs only missing packages, saves state, refreshes PA
     },
   })
 
-  assert.equal(res.status, 'partial')
-  assert.deepEqual(res.installed, ['niubash', 'jq'])
-  assert.equal(res.failed.length, 1)
-  assert.equal(res.failed[0].key, 'fd')
-  assert.ok(env.PATH.includes('Niubash'))
-  assert.deepEqual(callbackSummary.installed, ['niubash', 'jq'])
+  const initial = await installer.startInstall()
+  assert.equal(initial.state, 'installing')
+  assert.equal(initial.progress.total, 2)
 
-  const persisted = JSON.parse(files.get('C:/mock/bootstrap-state.json'))
-  assert.equal(persisted.installed.niubash, 5000)
-  assert.equal(persisted.installed.jq, 5000)
-  assert.equal(persisted.failures.fd.at, 5000)
-  assert.equal(commands.length, 4) // version + 3 missing
+  await installer.waitForIdle()
+  const finalSnap = await installer.getStatus()
+  assert.equal(finalSnap.state, 'completed')
+  assert.equal(finalSnap.allInstalled, true)
+  assert.equal(finalSnap.needsRestart, true)
+  assert.equal(finalSnap.progress.done, 2)
+  assert.equal(finalSnap.progress.percent, 100)
+  assert.ok(env.PATH.includes('Niubash'))
+  assert.deepEqual(callbackSummary.installed, ['niubash', 'fd'])
 })
 
-test('runAutoBootstrap returns no-winget gracefully when winget is missing', async () => {
-  __resetBootstrapGuardsForTest()
-  const res = await runAutoBootstrap({
-    enabled: true,
-    statePath: 'C:/mock/state.json',
+test('partial failure allows retryFailedOnly to reach completed', async () => {
+  let failFd = true
+  const attemptedIds = []
+  const installer = createDepsInstaller({
+    isPromptEnabled: () => true,
+    resolveNiubashFn: () => ({ ok: false }),
+    detectFastCliFn: () => ({ rg: true, fd: false, jq: true }),
+    io: {
+      platform: 'win32',
+      env: { PATH: '' },
+      exists: () => false,
+      spawnAsync: async (cmd, args) => {
+        if (cmd === 'winget' && args[0] === '--version') return { status: 0, stdout: 'v1.9.0' }
+        const idIdx = args.indexOf('--id')
+        const id = idIdx >= 0 ? args[idIdx + 1] : ''
+        attemptedIds.push(id)
+        if (id === 'sharkdp.fd' && failFd) {
+          return { status: 1, stdout: '', stderr: 'network timeout' }
+        }
+        return { status: 0, stdout: 'ok' }
+      },
+      readRegistryPath: async () => '',
+    },
+  })
+
+  await installer.startInstall()
+  await installer.waitForIdle()
+  const afterFirst = await installer.getStatus()
+  assert.equal(afterFirst.state, 'partial')
+  assert.equal(afterFirst.items.find((i) => i.key === 'niubash').status, 'done')
+  assert.equal(afterFirst.items.find((i) => i.key === 'fd').status, 'failed')
+
+  attemptedIds.length = 0
+  failFd = false
+  await installer.startInstall({ retryFailedOnly: true })
+  await installer.waitForIdle()
+  const afterRetry = await installer.getStatus()
+  assert.deepEqual(attemptedIds, ['sharkdp.fd'])
+  assert.equal(afterRetry.state, 'completed')
+  assert.equal(afterRetry.allInstalled, true)
+})
+
+test('startInstall handles missing winget cleanly', async () => {
+  const installer = createDepsInstaller({
+    isPromptEnabled: () => true,
     resolveNiubashFn: () => ({ ok: false }),
     detectFastCliFn: () => ({ rg: false, fd: false, jq: false }),
     io: {
@@ -104,8 +135,11 @@ test('runAutoBootstrap returns no-winget gracefully when winget is missing', asy
       spawnAsync: async () => ({ status: null, error: new Error('ENOENT') }),
     },
   })
-  assert.equal(res.status, 'no-winget')
-  assert.deepEqual(res.missing, ['niubash', 'rg', 'fd', 'jq'])
+
+  const snap = await installer.startInstall()
+  assert.equal(snap.wingetAvailable, false)
+  assert.equal(snap.state, 'failed')
+  assert.equal(snap.missingCount, 4)
 })
 
 test('refreshProcessPathFromRegistry dedupes case-insensitively', async () => {

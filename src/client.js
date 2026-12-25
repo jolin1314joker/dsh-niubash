@@ -1,13 +1,21 @@
 /**
- * dsh-niubash/client — minimal browser entry (~65 lines).
+ * dsh-niubash/client — browser entry.
  *
- * Fetches `/dsh-niubash/api/pathmap` once and wraps
- * `ctx.sidebarRight.openResource` on Windows so `/c/...` file links open
- * properly in DSH's native document preview sidebar.
+ * 1. Fetches `/dsh-niubash/api/pathmap` once and rescues `/c/...` file links
+ *    in DSH's right sidebar on Windows.
+ * 2. Checks `/dsh-niubash/api/deps/status` once per session; if Niubash or
+ *    fast CLIs (rg/fd/jq) are missing and `promptInstallDeps` is enabled, pops
+ *    up an interactive install wizard with network notice, live progress bar,
+ *    retry support, and completion confirmation.
  */
 
 const FILE_PREFIX = 'dsh-resource://file/'
 const PATHMAP_URL = 'dsh-niubash/api/pathmap'
+const DEPS_STATUS_URL = 'dsh-niubash/api/deps/status'
+const DEPS_INSTALL_URL = 'dsh-niubash/api/deps/install'
+const DISMISS_KEY = 'dsh-niubash:deps-dismissed'
+const STYLE_ID = 'dsh-niubash-wizard-style'
+const ROOT_ID = 'dsh-niubash-wizard-root'
 
 export const name = 'dsh-niubash-client'
 export const inject = ['sidebarRight']
@@ -40,6 +48,370 @@ function convertPosixFileUri(uri, pathMap) {
   return `${FILE_PREFIX}${target}`
 }
 
+function escapeHtml(text) {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function statusBadgeMeta(status) {
+  switch (status) {
+    case 'installed':
+      return { text: '已安装', cls: 'ok' }
+    case 'done':
+      return { text: '安装完成', cls: 'ok' }
+    case 'installing':
+      return { text: '安装中…', cls: 'busy' }
+    case 'queued':
+      return { text: '等待中', cls: 'muted' }
+    case 'failed':
+      return { text: '安装失败', cls: 'err' }
+    default:
+      return { text: '缺失', cls: 'warn' }
+  }
+}
+
+function injectWizardStyle() {
+  if (document.getElementById(STYLE_ID)) return
+  const style = document.createElement('style')
+  style.id = STYLE_ID
+  style.textContent = `
+    #${ROOT_ID} {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(4px);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      padding: 16px;
+    }
+    #${ROOT_ID} .dn-card {
+      width: 100%;
+      max-width: 480px;
+      border-radius: 14px;
+      background: #ffffff;
+      color: #18181b;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+      border: 1px solid rgba(0, 0, 0, 0.08);
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    @media (prefers-color-scheme: dark) {
+      #${ROOT_ID} .dn-card {
+        background: #1c1c1e;
+        color: #f4f4f5;
+        border-color: rgba(255, 255, 255, 0.12);
+      }
+      #${ROOT_ID} .dn-subtitle { color: #a1a1aa; }
+      #${ROOT_ID} .dn-list { background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.08); }
+      #${ROOT_ID} .dn-item + .dn-item { border-top-color: rgba(255, 255, 255, 0.08); }
+      #${ROOT_ID} .dn-item-desc { color: #a1a1aa; }
+      #${ROOT_ID} .dn-notice { background: rgba(245, 158, 11, 0.14); color: #fcd34d; border-color: rgba(245, 158, 11, 0.3); }
+      #${ROOT_ID} .dn-complete { background: rgba(34, 197, 94, 0.14); color: #86efac; border-color: rgba(34, 197, 94, 0.3); }
+      #${ROOT_ID} .dn-cmd { background: #111113; color: #e4e4e7; border-color: rgba(255, 255, 255, 0.1); }
+      #${ROOT_ID} .dn-btn-ghost { background: transparent; color: #d4d4d8; border-color: rgba(255, 255, 255, 0.16); }
+      #${ROOT_ID} .dn-progress-track { background: rgba(255, 255, 255, 0.12); }
+    }
+    #${ROOT_ID} .dn-title { font-size: 16px; font-weight: 600; margin: 0; }
+    #${ROOT_ID} .dn-subtitle { font-size: 13px; color: #52525b; margin: 4px 0 0; }
+    #${ROOT_ID} .dn-notice {
+      font-size: 12px;
+      line-height: 1.5;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #fffbeb;
+      color: #92400e;
+      border: 1px solid #fde68a;
+    }
+    #${ROOT_ID} .dn-complete {
+      font-size: 13px;
+      line-height: 1.5;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #f0fdf4;
+      color: #166534;
+      border: 1px solid #bbf7d0;
+    }
+    #${ROOT_ID} .dn-list {
+      border: 1px solid #e4e4e7;
+      border-radius: 10px;
+      background: #fafafa;
+      overflow: hidden;
+    }
+    #${ROOT_ID} .dn-item {
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    #${ROOT_ID} .dn-item + .dn-item { border-top: 1px solid #e4e4e7; }
+    #${ROOT_ID} .dn-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    #${ROOT_ID} .dn-item-name { font-size: 13px; font-weight: 600; }
+    #${ROOT_ID} .dn-item-desc { font-size: 12px; color: #71717a; }
+    #${ROOT_ID} .dn-item-err { font-size: 11px; color: #ef4444; word-break: break-word; }
+    #${ROOT_ID} .dn-badge {
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    #${ROOT_ID} .dn-badge.ok { background: rgba(34, 197, 94, 0.16); color: #16a34a; }
+    #${ROOT_ID} .dn-badge.warn { background: rgba(245, 158, 11, 0.18); color: #d97706; }
+    #${ROOT_ID} .dn-badge.busy { background: rgba(59, 130, 246, 0.18); color: #2563eb; }
+    #${ROOT_ID} .dn-badge.err { background: rgba(239, 68, 68, 0.18); color: #dc2626; }
+    #${ROOT_ID} .dn-badge.muted { background: rgba(113, 113, 122, 0.16); color: #71717a; }
+    #${ROOT_ID} .dn-progress { display: flex; flex-direction: column; gap: 6px; }
+    #${ROOT_ID} .dn-progress-meta { display: flex; justify-content: space-between; font-size: 12px; opacity: 0.85; }
+    #${ROOT_ID} .dn-progress-track {
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: #e4e4e7;
+      overflow: hidden;
+    }
+    #${ROOT_ID} .dn-progress-bar {
+      height: 100%;
+      background: #2563eb;
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+    #${ROOT_ID} .dn-cmd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.5;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #f4f4f5;
+      border: 1px solid #e4e4e7;
+      white-space: pre-wrap;
+      word-break: break-all;
+      margin: 0;
+    }
+    #${ROOT_ID} .dn-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    #${ROOT_ID} button {
+      font-size: 13px;
+      font-weight: 500;
+      padding: 7px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    #${ROOT_ID} button:disabled { opacity: 0.55; cursor: not-allowed; }
+    #${ROOT_ID} .dn-btn-primary { background: #2563eb; color: #ffffff; }
+    #${ROOT_ID} .dn-btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+    #${ROOT_ID} .dn-btn-ghost { background: #ffffff; color: #3f3f46; border-color: #d4d4d8; }
+  `
+  document.head.appendChild(style)
+}
+
+function mountDepsWizard() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return () => {}
+
+  try {
+    if (window.sessionStorage?.getItem(DISMISS_KEY) === '1') return () => {}
+  } catch {
+    // ignore storage errors
+  }
+
+  let pollTimer = null
+  let rootEl = null
+  let disposed = false
+
+  const stopPolling = () => {
+    if (pollTimer !== null) {
+      clearInterval(pollTimer)
+      pollTimer = null
+    }
+  }
+
+  const closeModal = ({ persistDismiss = false } = {}) => {
+    stopPolling()
+    if (persistDismiss) {
+      try {
+        window.sessionStorage?.setItem(DISMISS_KEY, '1')
+      } catch {
+        // ignore
+      }
+    }
+    if (rootEl) {
+      rootEl.remove()
+      rootEl = null
+    }
+  }
+
+  const fetchStatus = async () => {
+    const res = await fetch(DEPS_STATUS_URL, {
+      headers: { accept: 'application/json' },
+      cache: 'no-store',
+    })
+    if (!res.ok) return null
+    return res.json()
+  }
+
+  const triggerInstall = async (retryFailedOnly = false) => {
+    try {
+      const res = await fetch(DEPS_INSTALL_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ retryFailedOnly }),
+      })
+      if (!res.ok) return
+      const snap = await res.json()
+      renderModal(snap)
+      if (snap.state === 'installing') startPolling()
+    } catch {
+      // leave current modal state visible
+    }
+  }
+
+  const startPolling = () => {
+    stopPolling()
+    pollTimer = setInterval(async () => {
+      if (disposed || !rootEl) {
+        stopPolling()
+        return
+      }
+      try {
+        const snap = await fetchStatus()
+        if (!snap) return
+        renderModal(snap)
+        if (snap.state !== 'installing') {
+          stopPolling()
+        }
+      } catch {
+        // keep polling softly on transient glitch
+      }
+    }, 800)
+  }
+
+  const renderModal = (snap) => {
+    if (disposed || !snap) return
+    injectWizardStyle()
+
+    if (!rootEl) {
+      rootEl = document.createElement('div')
+      rootEl.id = ROOT_ID
+      document.body.appendChild(rootEl)
+    }
+
+    const itemsHtml = (snap.items ?? []).map((it) => {
+      const badge = statusBadgeMeta(it.status)
+      const errHtml = it.error ? `<div class="dn-item-err">${escapeHtml(it.error)}</div>` : ''
+      return `
+        <div class="dn-item">
+          <div class="dn-item-main">
+            <div class="dn-item-name">${escapeHtml(it.label)}</div>
+            <div class="dn-item-desc">${escapeHtml(it.description || it.wingetId)}</div>
+            ${errHtml}
+          </div>
+          <span class="dn-badge ${badge.cls}">${badge.text}</span>
+        </div>
+      `
+    }).join('')
+
+    const showProgress = snap.state === 'installing' || snap.state === 'completed' || snap.state === 'partial'
+    const pct = snap.state === 'completed' ? 100 : Math.max(0, Math.min(100, snap.progress?.percent ?? 0))
+    const stepText = snap.state === 'installing'
+      ? `正在安装 ${escapeHtml(snap.progress?.currentLabel || '组件')}（${snap.progress?.done ?? 0}/${snap.progress?.total ?? 0}）…`
+      : snap.state === 'completed'
+        ? '全部安装完成'
+        : `已完成 ${snap.progress?.done ?? 0}/${snap.progress?.total ?? 0}`
+
+    const progressHtml = showProgress ? `
+      <div class="dn-progress">
+        <div class="dn-progress-meta">
+          <span>${stepText}</span>
+          <span>${pct}%</span>
+        </div>
+        <div class="dn-progress-track">
+          <div class="dn-progress-bar" style="width: ${pct}%;"></div>
+        </div>
+      </div>
+    ` : ''
+
+    const completeHtml = snap.state === 'completed' ? `
+      <div class="dn-complete">全部组件已安装完成！点击「完成」并重启 DSH 后即可完整使用。</div>
+    ` : ''
+
+    const showManual = snap.wingetAvailable === false || snap.state === 'failed' || snap.state === 'partial'
+    const manualCmds = (snap.items ?? [])
+      .filter((it) => it.status === 'missing' || it.status === 'failed')
+      .map((it) => it.command)
+      .join('\n')
+    const manualHtml = showManual && manualCmds
+      ? `<pre class="dn-cmd">${escapeHtml(manualCmds)}</pre>`
+      : ''
+
+    let actionsHtml = ''
+    if (snap.state === 'installing') {
+      actionsHtml = '<button class="dn-btn-primary" disabled>安装中…</button>'
+    } else if (snap.state === 'completed') {
+      actionsHtml = '<button class="dn-btn-primary" data-dn-action="done">完成</button>'
+    } else if (snap.state === 'partial' || snap.state === 'failed') {
+      actionsHtml = `
+        <button class="dn-btn-ghost" data-dn-action="dismiss">关闭</button>
+        <button class="dn-btn-primary" data-dn-action="retry">重试失败项</button>
+      `
+    } else {
+      actionsHtml = `
+        <button class="dn-btn-ghost" data-dn-action="dismiss">暂不安装</button>
+        <button class="dn-btn-primary" data-dn-action="install">一键安装</button>
+      `
+    }
+
+    rootEl.innerHTML = `
+      <div class="dn-card" role="dialog" aria-modal="true" aria-label="DSH Niubash 缺失组件安装">
+        <div>
+          <h3 class="dn-title">DSH Niubash · 缺失组件安装</h3>
+          <p class="dn-subtitle">检测到本机缺少以下组件，是否立即一键安装？</p>
+        </div>
+        <div class="dn-notice">注意：一键安装通过 winget 从外网拉取安装包，对当前网络环境（需正常访问 GitHub / winget 源）有一定要求。</div>
+        <div class="dn-list">${itemsHtml}</div>
+        ${progressHtml}
+        ${completeHtml}
+        ${manualHtml}
+        <div class="dn-actions">${actionsHtml}</div>
+      </div>
+    `
+
+    const bind = (action, fn) => {
+      const btn = rootEl.querySelector(`[data-dn-action="${action}"]`)
+      if (btn) btn.addEventListener('click', fn)
+    }
+    bind('install', () => { void triggerInstall(false) })
+    bind('retry', () => { void triggerInstall(true) })
+    bind('dismiss', () => closeModal({ persistDismiss: true }))
+    bind('done', () => closeModal({ persistDismiss: true }))
+  }
+
+  void fetchStatus()
+    .then((snap) => {
+      if (disposed || !snap) return
+      if (snap.platform === 'win32' && snap.promptEnabled && (!snap.allInstalled || snap.state === 'installing')) {
+        renderModal(snap)
+        if (snap.state === 'installing') startPolling()
+      }
+    })
+    .catch(() => {
+      // ignore offline or non-host contexts
+    })
+
+  return () => {
+    disposed = true
+    closeModal({ persistDismiss: false })
+  }
+}
+
 export function apply(ctx) {
   let pathMap = null
 
@@ -56,25 +428,31 @@ export function apply(ctx) {
     // non-browser or offline
   }
 
-  const sidebar = ctx?.sidebarRight
-  if (!sidebar || typeof sidebar.openResource !== 'function') return
+  const disposeWizard = mountDepsWizard()
 
-  const original = sidebar.openResource.bind(sidebar)
-  sidebar.openResource = function openResourcePatched(resource, ...rest) {
-    if (pathMap && pathMap.platform === 'win32') {
-      if (typeof resource === 'string') {
-        return original(convertPosixFileUri(resource, pathMap), ...rest)
+  const sidebar = ctx?.sidebarRight
+  let original = null
+  if (sidebar && typeof sidebar.openResource === 'function') {
+    original = sidebar.openResource.bind(sidebar)
+    sidebar.openResource = function openResourcePatched(resource, ...rest) {
+      if (pathMap && pathMap.platform === 'win32') {
+        if (typeof resource === 'string') {
+          return original(convertPosixFileUri(resource, pathMap), ...rest)
+        }
+        if (resource && typeof resource === 'object' && typeof resource.uri === 'string') {
+          return original({ ...resource, uri: convertPosixFileUri(resource.uri, pathMap) }, ...rest)
+        }
       }
-      if (resource && typeof resource === 'object' && typeof resource.uri === 'string') {
-        return original({ ...resource, uri: convertPosixFileUri(resource.uri, pathMap) }, ...rest)
-      }
+      return original(resource, ...rest)
     }
-    return original(resource, ...rest)
   }
 
   if (typeof ctx.effect === 'function') {
     ctx.effect(() => () => {
-      sidebar.openResource = original
+      disposeWizard()
+      if (sidebar && original) {
+        sidebar.openResource = original
+      }
     })
   }
 }

@@ -9,11 +9,12 @@ function readJson(rel) {
   return JSON.parse(readFileSync(join(root, rel), 'utf8'))
 }
 
-test('package.json and dsh.plugin.json align on version, marketplace schema, and minimal tool contribution', () => {
+test('package.json and dsh.plugin.json align on v0.2.0, marketplace schema, and minimal tool contribution', () => {
   const pkg = readJson('package.json')
   const manifest = readJson('dsh.plugin.json')
 
   assert.equal(pkg.name, 'dsh-niubash')
+  assert.equal(pkg.version, '0.2.0')
   assert.equal(pkg.version, manifest.version)
   assert.equal(pkg.dsh.id, 'dsh-niubash')
   assert.equal(pkg.dsh.version, pkg.version)
@@ -38,10 +39,18 @@ test('cordis.patch.yml is purely additive (does not disable or override official
   assert.doesNotMatch(activeLines, /disabled:\s*true/)
 })
 
-test('locale zh.json and en.json declare identical config keys including autoInstallDeps', () => {
+test('locale zh.json and en.json declare identical config keys including promptInstallDeps', () => {
   const zh = readJson('locale/zh.json')
   const en = readJson('locale/en.json')
 
   assert.deepEqual(Object.keys(zh.config).sort(), Object.keys(en.config).sort())
-  assert.ok('autoInstallDeps' in zh.config)
+  assert.ok('promptInstallDeps' in zh.config)
+  assert.equal('autoInstallDeps' in zh.config, false)
+})
+
+test('README uses standard MIT license (no MITNC boycott block)', () => {
+  const readme = readFileSync(join(root, 'README.md'), 'utf8')
+  assert.match(readme, /License-MIT-/)
+  assert.doesNotMatch(readme, /MITNC/)
+  assert.doesNotMatch(readme, /Boycott/i)
 })

@@ -2,9 +2,9 @@
   "title": "Niubash Shell",
   "description": "在 Windows 原生环境下为模型提供极简高速的 Bash 命令工具（默认 Niubash，保留 Git Bash 作为备选），隐藏冗余工具并统一 POSIX 路径方言。",
   "config": {
-    "autoInstallDeps": {
-      "label": "自动安装 Niubash 与高速 CLI 工具",
-      "description": "默认开启。Windows 启动时在后台静默检查并通过 winget 自动安装缺失的 Niubash、ripgrep (rg)、fd 与 jq；安装完成前自动由 Git Bash 兜底。"
+    "promptInstallDeps": {
+      "label": "缺失组件时弹出安装向导",
+      "description": "默认开启。Windows 进入 DSH 时若检测到 Niubash、ripgrep (rg)、fd 或 jq 缺失，将弹出确认窗口供用户一键安装并显示进度；不会在后台静默安装。"
     },
     "shellBackend": {
       "label": "默认 Bash 后端",

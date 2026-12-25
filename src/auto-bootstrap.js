@@ -1,58 +1,48 @@
 /**
- * dsh-niubash/auto-bootstrap — non-blocking background installer for Windows.
+ * dsh-niubash/auto-bootstrap — stateful interactive dependency installer.
  *
- * On startup, checks whether Niubash and fast CLIs (rg, fd, jq) are present.
- * Missing tools are installed silently via `winget` in the background while
- * Git Bash seamlessly handles commands in the meantime.
- *
- * Failures are recorded with a 24-hour cooldown in
- * `~/.dsh/dsh-niubash/bootstrap-state.json` so startup never loops or nags.
+ * Startup never runs `winget` silently. Instead, the browser modal queries
+ * `getStatus()` and only invokes `startInstall()` after the user clicks
+ * 「一键安装」. Progress is polled via `GET /dsh-niubash/api/deps/status`.
  */
 
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { existsSync } from 'node:fs'
 
 import { debugLog, warnLog } from './log.js'
 import { resolveNiubash } from './shell-resolver.js'
 import { detectFastCli } from './fast-cli.js'
 
-export const DEFAULT_COOLDOWN_MS = 24 * 60 * 60 * 1000
-
 export const BOOTSTRAP_PACKAGES = Object.freeze([
-  { key: 'niubash', wingetId: 'Unixwin.Niubash', label: 'Niubash' },
-  { key: 'rg', wingetId: 'BurntSushi.ripgrep.MSVC', label: 'ripgrep (rg)' },
-  { key: 'fd', wingetId: 'sharkdp.fd', label: 'fd' },
-  { key: 'jq', wingetId: 'jqlang.jq', label: 'jq' },
+  {
+    key: 'niubash',
+    wingetId: 'Unixwin.Niubash',
+    label: 'Niubash',
+    description: '原生高速 Windows Bash',
+    command: 'winget install -e Unixwin.Niubash',
+  },
+  {
+    key: 'rg',
+    wingetId: 'BurntSushi.ripgrep.MSVC',
+    label: 'ripgrep (rg)',
+    description: '极速代码全文搜索',
+    command: 'winget install BurntSushi.ripgrep.MSVC',
+  },
+  {
+    key: 'fd',
+    wingetId: 'sharkdp.fd',
+    label: 'fd',
+    description: '极速文件查找',
+    command: 'winget install sharkdp.fd',
+  },
+  {
+    key: 'jq',
+    wingetId: 'jqlang.jq',
+    label: 'jq',
+    description: 'JSON 命令行处理',
+    command: 'winget install jqlang.jq',
+  },
 ])
-
-export function defaultStatePath() {
-  return join(homedir(), '.dsh', 'dsh-niubash', 'bootstrap-state.json')
-}
-
-function readJsonState(statePath, io) {
-  try {
-    if (!io.exists(statePath)) return { failures: {}, installed: {} }
-    const raw = io.readFile(statePath)
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object') return { failures: {}, installed: {} }
-    return {
-      failures: parsed.failures && typeof parsed.failures === 'object' ? parsed.failures : {},
-      installed: parsed.installed && typeof parsed.installed === 'object' ? parsed.installed : {},
-    }
-  } catch {
-    return { failures: {}, installed: {} }
-  }
-}
-
-function writeJsonState(statePath, state, io) {
-  try {
-    io.writeFile(statePath, JSON.stringify(state, null, 2) + '\n')
-  } catch (err) {
-    warnLog(`failed to persist bootstrap state: ${err?.message ?? err}`)
-  }
-}
 
 function spawnAsync(command, args, { timeoutMs = 180000 } = {}) {
   return new Promise((resolve) => {
@@ -108,11 +98,6 @@ function defaultIo() {
         return false
       }
     },
-    readFile: (p) => readFileSync(p, 'utf8'),
-    writeFile: (p, content) => {
-      mkdirSync(dirname(p), { recursive: true })
-      writeFileSync(p, content, 'utf8')
-    },
     spawnAsync,
     readRegistryPath: async (hive) => {
       const res = await spawnAsync('reg', ['query', hive, '/v', 'Path'], { timeoutMs: 5000 })
@@ -120,39 +105,7 @@ function defaultIo() {
       const match = res.stdout.match(/^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.+)$/im)
       return match ? match[1].trim() : ''
     },
-    now: () => Date.now(),
   }
-}
-
-/**
- * Determine which bootstrap packages are missing and outside failure cooldown.
- */
-export function planMissingPackages({
-  shellCheck,
-  fastCliCheck,
-  state = { failures: {} },
-  now = Date.now(),
-  cooldownMs = DEFAULT_COOLDOWN_MS,
-} = {}) {
-  const missing = []
-  const failures = state?.failures ?? {}
-
-  for (const pkg of BOOTSTRAP_PACKAGES) {
-    const isPresent = pkg.key === 'niubash'
-      ? Boolean(shellCheck?.ok)
-      : Boolean(fastCliCheck?.[pkg.key])
-    if (isPresent) continue
-
-    const lastFail = failures[pkg.key]
-    const lastTs = typeof lastFail === 'number' ? lastFail : lastFail?.at
-    if (typeof lastTs === 'number' && now - lastTs < cooldownMs) {
-      debugLog(`skipping ${pkg.label} (failure cooldown active)`)
-      continue
-    }
-    missing.push(pkg)
-  }
-
-  return missing
 }
 
 /**
@@ -197,97 +150,192 @@ export async function refreshProcessPathFromRegistry(io = defaultIo()) {
   return added
 }
 
-let inFlight = false
-let warnedNoWinget = false
-
-export async function runAutoBootstrap({
-  enabled = true,
-  statePath = defaultStatePath(),
+/**
+ * Create a stateful interactive installer controller for HTTP routes & UI polling.
+ */
+export function createDepsInstaller({
+  isPromptEnabled = () => true,
   extraDirs = [],
-  cooldownMs = DEFAULT_COOLDOWN_MS,
   onInstalled = undefined,
   resolveNiubashFn = resolveNiubash,
   detectFastCliFn = detectFastCli,
   io = defaultIo(),
 } = {}) {
-  const platform = io.platform ?? process.platform
-  if (!enabled || platform !== 'win32') {
-    return { status: 'skipped', installed: [], failed: [] }
-  }
-  if (inFlight) {
-    return { status: 'busy', installed: [], failed: [] }
+  let state = 'idle' // 'idle' | 'installing' | 'completed' | 'partial' | 'failed'
+  let wingetAvailable = null
+  let needsRestart = false
+  let progress = { done: 0, total: 0, percent: 0, currentKey: '', currentLabel: '' }
+  let activeRun = null
+
+  const items = BOOTSTRAP_PACKAGES.map((pkg) => ({
+    key: pkg.key,
+    wingetId: pkg.wingetId,
+    label: pkg.label,
+    description: pkg.description,
+    command: pkg.command,
+    status: 'missing', // 'installed' | 'missing' | 'queued' | 'installing' | 'done' | 'failed'
+    error: '',
+  }))
+
+  const snapshot = () => {
+    const platform = io.platform ?? process.platform
+    const missingCount = items.filter((it) => it.status === 'missing' || it.status === 'failed').length
+    const allInstalled = items.every((it) => it.status === 'installed' || it.status === 'done')
+    return {
+      platform,
+      promptEnabled: Boolean(isPromptEnabled()),
+      wingetAvailable,
+      state,
+      allInstalled,
+      missingCount,
+      needsRestart,
+      progress: { ...progress },
+      items: items.map((it) => ({ ...it })),
+    }
   }
 
-  inFlight = true
-  try {
+  const probeWinget = async () => {
+    const res = await io.spawnAsync('winget', ['--version'], { timeoutMs: 8000 })
+    wingetAvailable = !res.error && res.status === 0
+    return wingetAvailable
+  }
+
+  const refreshProbe = async ({ forcePreserveDone = false } = {}) => {
     const shellCheck = resolveNiubashFn({ io })
     const fastCliCheck = detectFastCliFn({ extraDirs, io })
-    const state = readJsonState(statePath, io)
-    const now = typeof io.now === 'function' ? io.now() : Date.now()
-    const missing = planMissingPackages({ shellCheck, fastCliCheck, state, now, cooldownMs })
-
-    if (missing.length === 0) {
-      return { status: 'up-to-date', installed: [], failed: [] }
-    }
-
-    const wingetCheck = await io.spawnAsync('winget', ['--version'], { timeoutMs: 8000 })
-    if (wingetCheck.error || wingetCheck.status !== 0) {
-      if (!warnedNoWinget) {
-        warnedNoWinget = true
-        warnLog('winget is unavailable; skipping automatic install of Niubash and fast CLIs.')
-      }
-      return { status: 'no-winget', installed: [], failed: [], missing: missing.map((m) => m.key) }
-    }
-
-    const installed = []
-    const failed = []
-
-    for (const pkg of missing) {
-      debugLog(`installing ${pkg.label} (${pkg.wingetId}) via winget...`)
-      const args = [
-        'install',
-        '--exact',
-        '--id',
-        pkg.wingetId,
-        '--accept-package-agreements',
-        '--accept-source-agreements',
-        '--silent',
-        '--disable-interactivity',
-      ]
-      const res = await io.spawnAsync('winget', args, { timeoutMs: 180000 })
-      if (!res.error && res.status === 0) {
-        installed.push(pkg.key)
-        state.installed[pkg.key] = now
-        delete state.failures[pkg.key]
-        debugLog(`installed ${pkg.label} successfully`)
+    for (const it of items) {
+      const present = it.key === 'niubash' ? Boolean(shellCheck?.ok) : Boolean(fastCliCheck?.[it.key])
+      if (present) {
+        it.status = 'installed'
+        it.error = ''
+      } else if (forcePreserveDone && (it.status === 'done' || it.status === 'failed')) {
+        // Keep post-install status visible (newly installed tools may need DSH restart to show in PATH)
       } else {
-        const reason = res.error?.message ?? `exit ${res.status}`
-        failed.push({ key: pkg.key, wingetId: pkg.wingetId, reason })
-        state.failures[pkg.key] = { at: now, reason }
-        warnLog(`failed to auto-install ${pkg.label} (${pkg.wingetId}): ${reason}`)
+        it.status = 'missing'
+        it.error = ''
       }
     }
-
-    writeJsonState(statePath, state, io)
-
-    let addedPaths = []
-    if (installed.length > 0) {
-      addedPaths = await refreshProcessPathFromRegistry(io)
-      onInstalled?.({ installed, failed, addedPaths })
+    if (wingetAvailable === null) {
+      await probeWinget()
     }
-
-    return {
-      status: failed.length === 0 ? 'installed' : installed.length > 0 ? 'partial' : 'failed',
-      installed,
-      failed,
-      addedPaths,
-    }
-  } finally {
-    inFlight = false
   }
-}
 
-export function __resetBootstrapGuardsForTest() {
-  inFlight = false
-  warnedNoWinget = false
+  const getStatus = async ({ fresh = false } = {}) => {
+    if (state !== 'installing') {
+      const preserve = !fresh && (state === 'completed' || state === 'partial' || state === 'failed')
+      await refreshProbe({ forcePreserveDone: preserve })
+      if (fresh && state !== 'completed') {
+        await probeWinget()
+      }
+    }
+    return snapshot()
+  }
+
+  const startInstall = async ({ retryFailedOnly = false } = {}) => {
+    if (state === 'installing') {
+      return snapshot()
+    }
+
+    await refreshProbe({ forcePreserveDone: retryFailedOnly })
+
+    const targets = items.filter((it) =>
+      retryFailedOnly ? it.status === 'failed' : (it.status === 'missing' || it.status === 'failed'),
+    )
+    if (targets.length === 0) {
+      state = 'completed'
+      progress = { done: 0, total: 0, percent: 100, currentKey: '', currentLabel: '' }
+      return snapshot()
+    }
+
+    const hasWinget = await probeWinget()
+    if (!hasWinget) {
+      state = 'failed'
+      for (const t of targets) {
+        t.status = 'failed'
+        t.error = '未检测到 winget，请先确认系统已启用应用安装程序或手动运行命令安装。'
+      }
+      warnLog('winget unavailable; interactive install cannot proceed.')
+      return snapshot()
+    }
+
+    for (const t of targets) {
+      t.status = 'queued'
+      t.error = ''
+    }
+    state = 'installing'
+    progress = { done: 0, total: targets.length, percent: 0, currentKey: '', currentLabel: '' }
+
+    // Run asynchronously so POST /api/deps/install returns HTTP 202 immediately
+    activeRun = (async () => {
+      const installed = []
+      const failed = []
+
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i]
+        t.status = 'installing'
+        t.error = ''
+        progress.currentKey = t.key
+        progress.currentLabel = t.label
+        debugLog(`interactive install (${i + 1}/${targets.length}): ${t.label} (${t.wingetId})`)
+
+        const args = [
+          'install',
+          '--exact',
+          '--id',
+          t.wingetId,
+          '--accept-package-agreements',
+          '--accept-source-agreements',
+          '--silent',
+          '--disable-interactivity',
+        ]
+        const res = await io.spawnAsync('winget', args, { timeoutMs: 180000 })
+        if (!res.error && res.status === 0) {
+          t.status = 'done'
+          t.error = ''
+          installed.push(t.key)
+        } else {
+          const reason = res.error?.message ?? `exit ${res.status}`
+          t.status = 'failed'
+          t.error = reason
+          failed.push({ key: t.key, wingetId: t.wingetId, reason })
+          warnLog(`failed to install ${t.label} (${t.wingetId}): ${reason}`)
+        }
+
+        progress.done = i + 1
+        progress.percent = Math.round(((i + 1) / targets.length) * 100)
+      }
+
+      progress.currentKey = ''
+      progress.currentLabel = ''
+
+      if (installed.length > 0) {
+        await refreshProcessPathFromRegistry(io)
+        needsRestart = true
+        onInstalled?.({ installed, failed })
+      }
+
+      const anyFailed = items.some((it) => it.status === 'failed')
+      const anyDoneOrInstalled = items.some((it) => it.status === 'done' || it.status === 'installed')
+      if (!anyFailed) {
+        state = 'completed'
+      } else if (installed.length > 0 || anyDoneOrInstalled) {
+        state = 'partial'
+      } else {
+        state = 'failed'
+      }
+      activeRun = null
+    })()
+
+    return snapshot()
+  }
+
+  const waitForIdle = async () => {
+    if (activeRun) await activeRun
+  }
+
+  return {
+    getStatus,
+    startInstall,
+    waitForIdle,
+  }
 }

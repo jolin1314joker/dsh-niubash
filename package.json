@@ -1,7 +1,7 @@
 {
   "name": "dsh-niubash",
-  "version": "0.1.0",
-  "description": "Windows 原生 DeepSeek Harness (DSH) 极速 Bash 插件：默认 Niubash + Git Bash 备选，自动安装 Niubash 与 rg/fd/jq，极简工具面与统一 POSIX 路径方言。",
+  "version": "0.2.0",
+  "description": "Minimal Windows Bash plugin for DeepSeek Harness (Niubash primary + Git Bash fallback, interactive setup) | Windows 原生 DSH 极速 Bash 插件（Niubash 主力 + Git Bash 备选，弹窗一键装依赖）",
   "type": "module",
   "license": "MIT",
   "author": "jolin1314joker",
@@ -21,6 +21,7 @@
   "files": [
     "src",
     "locale",
+    "assets",
     "cordis.patch.yml",
     "dsh.plugin.json",
     "README.md",
@@ -33,8 +34,8 @@
   "dsh": {
     "id": "dsh-niubash",
     "name": "DSH Niubash（极速原生 Bash）",
-    "version": "0.1.0",
-    "permissions": "在 Windows 上创建私有隔离 Bash 执行器（默认 Niubash，保留 Git Bash 备选）并隐藏官方 pwsh；统一本机工具 POSIX 路径方言并在右侧栏还原预览路径；首次启动时可通过 winget 在后台自动安装 Niubash 及 rg/fd/jq 高速 CLI 工具；可选接管官方侧栏终端。",
+    "version": "0.2.0",
+    "permissions": "在 Windows 上创建私有隔离 Bash 执行器（默认 Niubash，保留 Git Bash 备选）并隐藏官方 pwsh；统一本机工具 POSIX 路径方言并在右侧栏还原预览路径；缺失组件时弹窗引导用户点击后通过 winget 安装 Niubash 及 rg/fd/jq（不静默后台安装）；可选接管官方侧栏终端。",
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
@@ -55,7 +56,8 @@
     "niubash",
     "git-bash",
     "windows",
-    "shell"
+    "bash",
+    "ai-agent"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
