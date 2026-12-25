@@ -5,8 +5,8 @@
                   "zh":  "DSH Niubash 插件源"
               },
     "description":  {
-                        "en":  "Standalone custom plugin index for dsh-niubash (Niubash primary + Git Bash fallback on Windows, interactive setup wizard).",
-                        "zh":  "dsh-niubash 独立自定义插件发布源（Windows 原生 Niubash 主力 + Git Bash 备选，弹窗一键安装缺失依赖）。"
+                        "en":  "Standalone custom plugin index for dsh-niubash (bundles Niubash, rg, fd, and jq for Windows x64).",
+                        "zh":  "dsh-niubash 独立插件发布源（随包内置 Niubash、rg、fd 与 jq，装完重启直接用）。"
                     },
     "plugins":  [
                     {
@@ -16,8 +16,8 @@
                                       "zh":  "DSH Niubash（极速原生 Bash）"
                                   },
                         "description":  {
-                                            "en":  "Minimal Windows Bash plugin for DeepSeek Harness: Niubash primary with Git Bash fallback, interactive setup modal to install Niubash and rg/fd/jq via winget with live progress, clean native tool surface, and unified POSIX path dialect.",
-                                            "zh":  "Windows 原生 DeepSeek Harness (DSH) 极速 Bash 插件：默认 Niubash + Git Bash 备选，缺失组件弹窗引导一键安装 Niubash 与 rg/fd/jq（实时进度与网络提醒），极简工具面与统一 POSIX 路径方言。"
+                                            "en":  "All-in-one Windows Bash plugin for DeepSeek Harness: bundles Niubash v1.5.8, rg 16.0.0, fd 10.5.2, and jq 1.8.2 with zero winget or external downloads, Git Bash fallback, and unified POSIX path dialect.",
+                                            "zh":  "开箱即用的 Windows 原生 DSH 极速 Bash 插件：随包内置 Niubash v1.5.8、rg、fd 与 jq，零 winget 零外网下载，保留 Git Bash 备选，统一 POSIX 路径方言。"
                                         },
                         "author":  "jolin1314joker",
                         "homepage":  "https://github.com/jolin1314joker/dsh-niubash#readme",
@@ -25,6 +25,18 @@
                                            "url":  "https://github.com/jolin1314joker/dsh-niubash"
                                        },
                         "versions":  [
+                                         {
+                                             "version":  "0.3.0",
+                                             "publishTimestamp":  1798164276,
+                                             "source":  {
+                                                            "type":  "git",
+                                                            "url":  "https://github.com/jolin1314joker/dsh-niubash",
+                                                            "commit":  "f2453433812d518bf58663a96a2ea9afeba42702"
+                                                        },
+                                             "engines":  {
+                                                             "dsh":  "\u003e=0.2.2-rc.1"
+                                                         }
+                                         },
                                          {
                                              "version":  "0.2.2",
                                              "publishTimestamp":  1798163992,
