@@ -1,0 +1,46 @@
+{
+  "title": "Niubash Shell",
+  "description": "在 Windows 原生环境下为模型提供极简高速的 Bash 命令工具（默认 Niubash，保留 Git Bash 作为备选），隐藏冗余工具并统一 POSIX 路径方言。",
+  "config": {
+    "autoInstallDeps": {
+      "label": "自动安装 Niubash 与高速 CLI 工具",
+      "description": "默认开启。Windows 启动时在后台静默检查并通过 winget 自动安装缺失的 Niubash、ripgrep (rg)、fd 与 jq；安装完成前自动由 Git Bash 兜底。"
+    },
+    "shellBackend": {
+      "label": "默认 Bash 后端",
+      "description": "优先使用 niubash（原生高速、无 MSYS fork 开销）；遇到边缘脚本兼容性问题时可切回 gitbash。"
+    },
+    "autoFallbackToGitBash": {
+      "label": "Niubash 缺失时自动回退 Git Bash",
+      "description": "当默认后端为 niubash 且未填写显式路径、本机尚未安装 Niubash 时，自动回退到本机 Git Bash 并打印提示日志。"
+    },
+    "shellPath": {
+      "label": "显式 Shell 路径",
+      "description": "留空则按当前后端自动探测；填写后优先使用该路径，不再被自动探测替换。"
+    },
+    "posixPaths": {
+      "label": "统一 POSIX 路径方言",
+      "description": "在本机工具与提示词中统一使用 /c/...、/tmp、~ 路径形式，并在右侧栏预览时还原为 Windows 路径。"
+    },
+    "localTools": {
+      "label": "额外本机工具白名单",
+      "description": "逗号分隔或数组形式，支持 prefix* 通配；仅白名单内的本机工具会进行路径参数翻译，远端/SSH/容器工具保持原样。"
+    },
+    "detectFastCli": {
+      "label": "自动感知高速 CLI 工具",
+      "description": "自动探测 PATH 与 Shell 目录中的 rg、fd、jq、sg；仅在检测到时向 bash 工具说明追加一行精简提示。"
+    },
+    "autoTerminalShell": {
+      "label": "自动接管侧栏终端",
+      "description": "仅在官方 terminal-controller 未手动指定 shell 时，将其默认项设置为当前已验证的 Niubash 或 Git Bash。"
+    },
+    "allowUnconfined": {
+      "label": "允许受限模式非围栏执行",
+      "description": "默认关闭（fail-closed）：Windows 下 read-only / workspace-write / 未解析策略会拒绝执行 Bash；仅在你明确接受无壳级写入围栏时开启。"
+    },
+    "initScript": {
+      "label": "Bash 初始化脚本（BASH_ENV）",
+      "description": "可选。非交互 bash -c 启动前加载的脚本路径（支持 ~ 展开），请勿在脚本中 echo 任何内容。"
+    }
+  }
+}

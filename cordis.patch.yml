@@ -1,0 +1,11 @@
+# dsh-niubash bundle patch (Route B — purely additive)
+#
+# Does NOT disable, override, or replace the official PowerShell executor
+# (`ctx.shell` / `dsh-pwsh-sandbox`). The plugin constructs a private isolated
+# executor (`ctx.isolate('shell')`) and attaches a single clean `bash` tool
+# per Windows session whose tool face has `pwsh` without `bash`.
+#
+# On non-Windows hosts the plugin mounts inert.
+- insert:
+    - id: dsh-niubash
+      name: dsh-niubash

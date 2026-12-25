@@ -1,0 +1,46 @@
+{
+  "title": "Niubash Shell",
+  "description": "Minimal high-speed Bash shell for Windows native DSH sessions (Niubash primary, Git Bash fallback), hiding pwsh with zero extra tools and unifying POSIX paths.",
+  "config": {
+    "autoInstallDeps": {
+      "label": "Auto-install Niubash and fast CLI tools",
+      "description": "Enabled by default. On Windows startup, silently installs missing Niubash, ripgrep (rg), fd, and jq via winget in the background while Git Bash covers commands."
+    },
+    "shellBackend": {
+      "label": "Default Bash backend",
+      "description": "Prefer niubash (native speed, no MSYS fork overhead); switch to gitbash for edge-case MSYS2 scripts."
+    },
+    "autoFallbackToGitBash": {
+      "label": "Auto-fallback to Git Bash",
+      "description": "When backend is niubash with no explicit shellPath and Niubash is missing, fall back to local Git Bash with a warning."
+    },
+    "shellPath": {
+      "label": "Explicit shell path",
+      "description": "Leave empty for automatic detection; when set, this exact path takes precedence."
+    },
+    "posixPaths": {
+      "label": "Unified POSIX path dialect",
+      "description": "Use /c/..., /tmp, and ~ across local tools and prompts on Windows, and rescue file links in the right sidebar."
+    },
+    "localTools": {
+      "label": "Extra local tool allowlist",
+      "description": "Tool names or prefix* wildcards whose path arguments should be translated; remote/SSH/container tools pass through untouched."
+    },
+    "detectFastCli": {
+      "label": "Detect fast CLI tools",
+      "description": "Probe PATH and shell usr/bin for rg, fd, jq, and sg; append one short hint line only when at least one is found."
+    },
+    "autoTerminalShell": {
+      "label": "Adopt sidebar terminal shell",
+      "description": "Set terminal-controller's default shell only when no user shell is already configured."
+    },
+    "allowUnconfined": {
+      "label": "Allow unconfined execution in restricted modes",
+      "description": "Off by default (fail-closed): read-only, workspace-write, and unresolved policies refuse execution on Windows unless explicitly opted in."
+    },
+    "initScript": {
+      "label": "Bash init script (BASH_ENV)",
+      "description": "Optional script sourced before non-interactive bash -c calls (~ expanded). Do not echo inside this script."
+    }
+  }
+}
