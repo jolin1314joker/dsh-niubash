@@ -53,14 +53,17 @@ flowchart LR
 ## 📥 安装与使用 / Installation & Usage
 
 1. 打开 DeepSeek Harness，进入 **「插件」** → 点击「实验性插件」旁的 **「更多」** → 启用 **「自定义插件市场」**。
-2. 进入 **「发现 → 添加索引源」**，填入本插件独立索引地址：
+2. 进入 **「发现 → 添加索引源」**，填入统一插件索引源地址（详见 [dsh-plugin-index](https://github.com/jolin1314joker/dsh-plugin-index)）：
 
    ```text
-   https://jolin1314joker.github.io/dsh-niubash/index.json
+   https://jolin1314joker.github.io/dsh-plugin-index/index.json
    ```
 
 3. 选择 **DSH Niubash（极速原生 Bash）**，核对来源为 `jolin1314joker/dsh-niubash` 后安装。
 4. **完全重启 DSH** —— 插件会自动在本地解压随包自带的 Niubash，并将 `rg`、`fd`、`jq` 注入 `PATH`，**直接可用，不再弹窗也不再依赖 `winget`**。
+
+> [!TIP]
+> 原独立索引地址 `https://jolin1314joker.github.io/dsh-niubash/index.json` 仍保留可用；推荐统一使用上方 `dsh-plugin-index` 索引源（同一索引源同时收录 [`dsh-re-skills`](https://github.com/jolin1314joker/dsh-re-skills) 等后续插件）。
 
 > [!NOTE]
 > 仅针对尚未包含载荷的源码开发/非 x64 环境保留了交互式 `winget` 安装向导兜底（带外网提醒与进度条）；正常从索引源安装的 Windows x64 用户不会看到该弹窗。
