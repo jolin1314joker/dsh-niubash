@@ -7,7 +7,7 @@
   </p>
 
   <p>
-    <a href="./package.json"><img src="https://img.shields.io/badge/Version-0.2.0-4F8CFF.svg?style=flat-square" alt="Version 0.2.0" /></a>
+    <a href="./package.json"><img src="https://img.shields.io/badge/Version-0.2.1-4F8CFF.svg?style=flat-square" alt="Version 0.2.1" /></a>
     <img src="https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1-4F8CFF.svg?style=flat-square" alt="DSH >=0.2.2-rc.1" />
     <img src="https://img.shields.io/badge/Platform-Windows%20Native-0078D6.svg?style=flat-square" alt="Windows Native" />
     <img src="https://img.shields.io/badge/Node-%3E%3D22-339933.svg?style=flat-square" alt="Node >=22" />
