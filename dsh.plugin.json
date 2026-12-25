@@ -1,6 +1,6 @@
 {
   "id": "dsh-external/dsh-niubash",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "icon": "./assets/logo.svg",
   "main": "./src/index.js",
   "description": "All-in-one Windows Bash plugin for DSH: bundles Niubash v1.5.8, rg, fd, and jq directly with zero winget/network setup, Git Bash fallback, clean native tool surface (hides pwsh), and unified POSIX /c/... path dialect.",

@@ -1,6 +1,6 @@
 {
   "name": "dsh-niubash",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Minimal Windows Bash plugin for DeepSeek Harness (Niubash primary + Git Bash fallback, interactive setup) | Windows 原生 DSH 极速 Bash 插件（Niubash 主力 + Git Bash 备选，弹窗一键装依赖）",
   "type": "module",
   "license": "MIT",
@@ -38,7 +38,7 @@
   "dsh": {
     "id": "dsh-niubash",
     "name": "DSH Niubash（极速原生 Bash）",
-    "version": "0.3.1",
+    "version": "0.3.2",
     "permissions": "随包内置 Windows x64 版 Niubash、ripgrep (rg)、fd 与 jq（零 winget、零外网下载）；首次启动使用系统自带 tar.exe 在本地解压至 ~/.dsh/dsh-niubash/runtime/ 并注入 PATH；创建私有隔离 Bash 执行器并隐藏官方 pwsh；统一本机工具 POSIX 路径方言并在右侧栏还原预览路径；可选接管官方侧栏终端。",
     "bundle": {
       "patch": "./cordis.patch.yml"
