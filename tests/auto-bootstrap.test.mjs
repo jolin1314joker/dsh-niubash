@@ -142,6 +142,40 @@ test('startInstall handles missing winget cleanly', async () => {
   assert.equal(snap.missingCount, 4)
 })
 
+test('startInstall omits unsupported --disable-interactivity flag and treats already-installed exit code as done', async () => {
+  const seenArgs = []
+  const installer = createDepsInstaller({
+    isPromptEnabled: () => true,
+    resolveNiubashFn: () => ({ ok: false }),
+    detectFastCliFn: () => ({ rg: true, fd: false, jq: true }),
+    io: {
+      platform: 'win32',
+      env: { PATH: '' },
+      exists: () => false,
+      spawnAsync: async (cmd, args) => {
+        if (cmd === 'winget' && args[0] === '--version') return { status: 0, stdout: 'v1.2.10691' }
+        seenArgs.push(args)
+        if (args.includes('sharkdp.fd')) return { status: 2316632107, stdout: '', stderr: '' }
+        return { status: 0, stdout: 'ok' }
+      },
+      readRegistryPath: async () => '',
+    },
+  })
+
+  await installer.startInstall()
+  await installer.waitForIdle()
+  const finalSnap = await installer.getStatus()
+  assert.equal(finalSnap.state, 'completed')
+  for (const args of seenArgs) {
+    assert.equal(args.includes('--disable-interactivity'), false)
+    assert.equal(args.includes('--exact'), true)
+    assert.equal(args.includes('--id'), true)
+    assert.equal(args.includes('--accept-package-agreements'), true)
+    assert.equal(args.includes('--accept-source-agreements'), true)
+    assert.equal(args.includes('--silent'), true)
+  }
+})
+
 test('refreshProcessPathFromRegistry dedupes case-insensitively', async () => {
   const env = { PATH: 'C:\\Windows\\System32;c:/tools/' }
   const added = await refreshProcessPathFromRegistry({

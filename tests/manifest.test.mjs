@@ -9,12 +9,12 @@ function readJson(rel) {
   return JSON.parse(readFileSync(join(root, rel), 'utf8'))
 }
 
-test('package.json and dsh.plugin.json align on v0.2.1, marketplace schema, and minimal tool contribution', () => {
+test('package.json and dsh.plugin.json align on v0.2.2, marketplace schema, and minimal tool contribution', () => {
   const pkg = readJson('package.json')
   const manifest = readJson('dsh.plugin.json')
 
   assert.equal(pkg.name, 'dsh-niubash')
-  assert.equal(pkg.version, '0.2.1')
+  assert.equal(pkg.version, '0.2.2')
   assert.equal(pkg.version, manifest.version)
   assert.equal(pkg.dsh.id, 'dsh-niubash')
   assert.equal(pkg.dsh.version, pkg.version)

@@ -33,4 +33,9 @@ test('src/client.js registers via window.__ModuleLoader__.load with no ESM impor
   const exported = registered.factory(() => ({}))
   assert.equal(exported.name, 'dsh-niubash')
   assert.equal(typeof exported.apply, 'function')
+
+  // Dark mode uses CSS custom properties with both prefers-color-scheme and .dn-dark overrides
+  assert.match(code, /--dn-surface-bg:/)
+  assert.match(code, /\.dn-dark\s*\{/)
+  assert.match(code, /@media\s*\(prefers-color-scheme:\s*dark\)/)
 })

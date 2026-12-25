@@ -150,6 +150,25 @@ export async function refreshProcessPathFromRegistry(io = defaultIo()) {
   return added
 }
 
+const WINGET_ALREADY_INSTALLED_CODES = new Set([
+  2316632107, // 0x8A15002B unsigned (UPDATE_NOT_APPLICABLE / no newer version)
+  -1978335189, // 0x8A15002B signed
+])
+
+function lastUsefulLine(text) {
+  const lines = String(text ?? '')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/[\b\r]+/g, '').trim())
+    .filter((l) => l && !/^[-\\|/ ]+$/.test(l))
+  return lines.length > 0 ? lines[lines.length - 1] : ''
+}
+
+function formatWingetFailure(res) {
+  if (res.error) return res.error.message ?? String(res.error)
+  const detail = lastUsefulLine(res.stderr) || lastUsefulLine(res.stdout)
+  return detail ? `exit ${res.status}: ${detail}` : `exit ${res.status}`
+}
+
 /**
  * Create a stateful interactive installer controller for HTTP routes & UI polling.
  */
@@ -286,15 +305,15 @@ export function createDepsInstaller({
           '--accept-package-agreements',
           '--accept-source-agreements',
           '--silent',
-          '--disable-interactivity',
         ]
         const res = await io.spawnAsync('winget', args, { timeoutMs: 180000 })
-        if (!res.error && res.status === 0) {
+        const isAlreadyInstalled = !res.error && WINGET_ALREADY_INSTALLED_CODES.has(res.status)
+        if (!res.error && (res.status === 0 || isAlreadyInstalled)) {
           t.status = 'done'
           t.error = ''
           installed.push(t.key)
         } else {
-          const reason = res.error?.message ?? `exit ${res.status}`
+          const reason = formatWingetFailure(res)
           t.status = 'failed'
           t.error = reason
           failed.push({ key: t.key, wingetId: t.wingetId, reason })
