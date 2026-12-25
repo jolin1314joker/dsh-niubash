@@ -14,6 +14,8 @@ import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 
+import { defaultRuntimeDir, findNiuExecutable } from './bundled-runtime.js'
+
 export const NIUBASH_INSTALL_CMD = 'winget install -e Unixwin.Niubash'
 export const GIT_BASH_DOWNLOAD_URL = 'https://git-scm.com/download/win'
 
@@ -135,11 +137,15 @@ export function deriveGitBashRoot(bashPath) {
 }
 
 /**
- * Collect candidate `niu.exe` paths in priority order.
+ * Collect candidate `niu.exe` paths in priority order (bundled runtime first).
  */
-export function niubashCandidates(io) {
+export function niubashCandidates(io, extraPaths = []) {
   const env = io.env ?? {}
-  const list = []
+  const list = [...extraPaths.filter(Boolean)]
+  if (io.exists(defaultRuntimeDir())) {
+    const bundledNiu = findNiuExecutable(defaultRuntimeDir(), 2, io)
+    if (bundledNiu) list.push(bundledNiu)
+  }
   if (env.LOCALAPPDATA) {
     list.push(join(env.LOCALAPPDATA, 'Programs', 'Niubash', 'niu.exe'))
     list.push(join(env.LOCALAPPDATA, 'Programs', 'Niubash', 'bin', 'niu.exe'))
@@ -231,7 +237,7 @@ function verifyGitBash(path, io) {
 /**
  * Resolve Niubash executable and NIU_ROOT.
  */
-export function resolveNiubash({ configured = '', io = defaultIo() } = {}) {
+export function resolveNiubash({ configured = '', extraPaths = [], io = defaultIo() } = {}) {
   const explicit = cleanPathInput(configured)
   if (explicit) {
     const norm = normalizeSlash(explicit)
@@ -241,7 +247,7 @@ export function resolveNiubash({ configured = '', io = defaultIo() } = {}) {
       : { ok: false, backend: 'niubash', path: '', root: '', reason: `Configured Niubash invalid: ${v.reason}`, source: 'configured', candidates: [norm] }
   }
 
-  const candidates = niubashCandidates(io)
+  const candidates = niubashCandidates(io, extraPaths)
   for (const c of candidates) {
     const v = verifyNiubash(c, io)
     if (v.ok) {
@@ -298,6 +304,7 @@ export function resolveShell({
   backend = 'niubash',
   configured = '',
   autoFallbackToGitBash = true,
+  extraPaths = [],
   io = defaultIo(),
 } = {}) {
   const normBackend = backend === 'gitbash' ? 'gitbash' : 'niubash'
@@ -307,7 +314,7 @@ export function resolveShell({
     return resolveGitBash({ configured: explicit, io })
   }
 
-  const primary = resolveNiubash({ configured: explicit, io })
+  const primary = resolveNiubash({ configured: explicit, extraPaths, io })
   if (primary.ok || explicit || !autoFallbackToGitBash) {
     return primary
   }

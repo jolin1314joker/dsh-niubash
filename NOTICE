@@ -1,0 +1,25 @@
+THIRD-PARTY NOTICES
+
+The `dsh-niubash` JavaScript plugin source code is licensed under the MIT License
+(see LICENSE).
+
+The optional pre-packaged Windows x64 runtime payloads under `vendor/win32-x64/`
+are redistributed unmodified from their respective upstream releases under their
+own licenses:
+
+1. Niubash (v1.5.8) — `vendor/win32-x64/niubash-v1.5.8-win-x64.tar.gz`
+   Source: https://github.com/unixwin/niubash
+   Includes Rubash, WinuxCmd, and bundled Git components; original license and
+   notice files remain intact inside the archive.
+
+2. ripgrep (16.0.0) — `vendor/win32-x64/bin/rg.exe`
+   Source: https://github.com/BurntSushi/ripgrep
+   License: Dual-licensed under Unlicense or MIT.
+
+3. fd (v10.5.2) — `vendor/win32-x64/bin/fd.exe`
+   Source: https://github.com/sharkdp/fd
+   License: Dual-licensed under MIT or Apache-2.0.
+
+4. jq (jq-1.8.2) — `vendor/win32-x64/bin/jq.exe`
+   Source: https://github.com/jqlang/jq
+   License: MIT License.

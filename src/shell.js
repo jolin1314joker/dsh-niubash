@@ -8,11 +8,13 @@
  * without `@deepseek-ai/dsh-bash-sandbox` installed in node_modules.
  */
 
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import { warnLog } from './log.js'
 import { resolveShellCached } from './shell-resolver.js'
+import { bundledBinDir, prependBinDirToPath } from './bundled-runtime.js'
 
 export function expandHomePath(value) {
   const raw = typeof value === 'string' ? value.trim().replace(/^["']|["']$/g, '') : ''
@@ -151,6 +153,14 @@ export function createExecutorClass(BaseClass, schemaZ, {
 
       if (resolved.backend === 'niubash' && resolved.root) {
         extraEnv.NIU_ROOT = resolved.root
+      }
+
+      const binDir = bundledBinDir()
+      if (existsSync(binDir)) {
+        if (!extraEnv.PATH && !extraEnv.Path && process.env.PATH) {
+          extraEnv.PATH = process.env.PATH
+        }
+        prependBinDirToPath(binDir, extraEnv)
       }
 
       const liveSettings = readSettings() ?? {}

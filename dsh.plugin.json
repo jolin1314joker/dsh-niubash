@@ -1,8 +1,8 @@
 {
   "id": "dsh-external/dsh-niubash",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "main": "./src/index.js",
-  "description": "Minimal Windows Bash plugin for DSH: Niubash primary with Git Bash fallback, interactive setup modal to install Niubash and rg/fd/jq via winget with live progress, clean native tool surface (hides pwsh, zero extra tools), and unified POSIX /c/... path dialect.",
+  "description": "All-in-one Windows Bash plugin for DSH: bundles Niubash v1.5.8, rg, fd, and jq directly with zero winget/network setup, Git Bash fallback, clean native tool surface (hides pwsh), and unified POSIX /c/... path dialect.",
   "engines": {
     "dsh": ">=0.2.2-rc.1"
   },

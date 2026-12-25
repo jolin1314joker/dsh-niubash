@@ -21,6 +21,7 @@ import { mountInlineTools, mountPrivateExecutor } from './inline-tools.js'
 import { mountDialect } from './dialect-hooks.js'
 import { mountTerminalAdopt } from './terminal-adopt.js'
 import { createDepsInstaller } from './auto-bootstrap.js'
+import { bundledBinDir, ensureBundledNiubash, prependBinDirToPath } from './bundled-runtime.js'
 
 export const name = 'dsh-niubash'
 
@@ -96,6 +97,14 @@ export async function apply(ctx, config = {}) {
     return
   }
 
+  // Expose bundled rg/fd/jq immediately on PATH and extract bundled Niubash once locally
+  const vendorBin = bundledBinDir()
+  prependBinDirToPath(vendorBin)
+  const bundledNiu = ensureBundledNiubash()
+  if (bundledNiu.ok && bundledNiu.extracted) {
+    clearShellCache()
+  }
+
   const readSettings = () => ({
     promptInstallDeps: readField(config, 'promptInstallDeps', true),
     shellBackend: readField(config, 'shellBackend', 'niubash'),
@@ -126,7 +135,7 @@ export async function apply(ctx, config = {}) {
   const readFastCliHint = () => {
     if (!readSettings().detectFastCli) return ''
     const r = readResolved()
-    const extraDirs = r.ok && r.root ? [join(r.root, 'usr', 'bin')] : []
+    const extraDirs = [vendorBin, ...(r.ok && r.root ? [join(r.root, 'usr', 'bin')] : [])]
     return formatFastCliHint(detectFastCli({ extraDirs }))
   }
 
@@ -149,9 +158,10 @@ export async function apply(ctx, config = {}) {
     clearShellCache()
   })
 
-  // Stateful interactive dependency installer (never installs silently on startup)
+  // Stateful interactive dependency installer (only triggers if user clicks when bundled binaries are absent)
   const depsInstaller = createDepsInstaller({
     isPromptEnabled: () => readSettings().promptInstallDeps === true,
+    extraDirs: [vendorBin],
     onInstalled: (summary) => {
       clearShellCache()
       debugLog(`deps installed via wizard: ${summary.installed.join(', ')}`)
