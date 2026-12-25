@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = join(import.meta.dirname, '..')
@@ -9,13 +9,16 @@ function readJson(rel) {
   return JSON.parse(readFileSync(join(root, rel), 'utf8'))
 }
 
-test('package.json and dsh.plugin.json align on v0.3.0, marketplace schema, and minimal tool contribution', () => {
+test('package.json and dsh.plugin.json align on v0.3.1, marketplace schema, and minimal tool contribution', () => {
   const pkg = readJson('package.json')
   const manifest = readJson('dsh.plugin.json')
 
   assert.equal(pkg.name, 'dsh-niubash')
-  assert.equal(pkg.version, '0.3.0')
+  assert.equal(pkg.version, '0.3.1')
   assert.equal(pkg.version, manifest.version)
+  assert.equal(pkg.icon, './assets/logo.svg')
+  assert.equal(manifest.icon, './assets/logo.svg')
+  assert.equal(existsSync(join(root, pkg.icon)), true)
   assert.equal(pkg.dsh.id, 'dsh-niubash')
   assert.equal(pkg.dsh.version, pkg.version)
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
